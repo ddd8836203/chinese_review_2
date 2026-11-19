@@ -1,0 +1,21 @@
+# 本機 AI 開發規範、計畫與 4-Log（不推上公開 GitHub）
+AGENTS.md
+*.log
+plans/
+temp/
+tests/
+chinese_data/
+math_data/
+重點整理/
+考卷/二上數學_翰林_期末/
+考卷/二上國語_南一_期末/index.json
+考卷/二上國語_南一_期末/*民權*
+考卷/二上國語_南一_期末/114上_桃園市_大華國小*
+
+# 系統與編譯暫存
+__pycache__/
+*.pyc
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
