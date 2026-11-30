@@ -19,7 +19,7 @@
   const LEGACY_USER_IDS = ['hugo_bro', 'lan'];
 
   const ACCOUNTS = [
-    { id: 'Lan', name: 'Lan', icon: '🦁', isTest: false, protected: true },
+    { id: 'Lan', name: 'Ian', icon: '🦁', isTest: false, protected: true },
     { id: 'test1', name: 'Test 1', icon: '🧪', isTest: true, protected: false },
     { id: 'test2', name: 'Test 2', icon: '🔬', isTest: true, protected: false },
     { id: 'test3', name: 'Test 3', icon: '🤖', isTest: true, protected: false }

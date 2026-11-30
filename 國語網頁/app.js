@@ -49,7 +49,7 @@ migrateLegacyAccountStorage();
 const USERS = (() => {
   const sync = getSyncEngine();
   const base = (sync && Array.isArray(sync.ACCOUNTS)) ? sync.ACCOUNTS : [
-    { id: 'Lan', name: 'Lan', icon: '🦁', isTest: false, protected: true },
+    { id: 'Lan', name: 'Ian', icon: '🦁', isTest: false, protected: true },
     { id: 'test1', name: 'Test 1', icon: '🧪', isTest: true, protected: false },
     { id: 'test2', name: 'Test 2', icon: '🔬', isTest: true, protected: false },
     { id: 'test3', name: 'Test 3', icon: '🤖', isTest: true, protected: false }
@@ -435,7 +435,7 @@ function resetTestUser(uid) {
   const sync = getSyncEngine();
   const uObj = USERS.find(x => x.id === uid);
   if (!uObj || (sync ? !sync.canResetUser(uid) : !uObj.isTest)) {
-    showToast('🔒 正式學員 Lan 資料受保護，禁止清空！');
+    showToast(`🔒 正式學員 ${uObj ? uObj.name : 'Ian'} 資料受保護，禁止清空！`);
     return;
   }
 
@@ -1014,7 +1014,7 @@ function openUserModal() {
         <div class="user-modal-head">
           <div>
             <h3>👥 切換使用人員（錯題本與進度獨立隔離）</h3>
-            <p class="muted" style="font-size: 13px; margin: 4px 0 0;">測試帳號可一鍵清空重測，絕不影響 Lan 的正式學習紀錄。</p>
+            <p class="muted" style="font-size: 13px; margin: 4px 0 0;">測試帳號可一鍵清空重測，絕不影響 ${escapeHtml((USERS && USERS[0] && USERS[0].name) || 'Ian')} 的正式學習紀錄。</p>
           </div>
           <button type="button" class="btn-close-drawer" id="user-modal-close">✕</button>
         </div>
@@ -1270,7 +1270,7 @@ function renderDashboardView() {
       </div>
       <div class="user-bar-right">
         ${(() => {
-          const primaryUser = (USERS && USERS[0]) ? USERS[0] : { name: 'Lan', icon: '🦁' };
+          const primaryUser = (USERS && USERS[0]) ? USERS[0] : { name: 'Ian', icon: '🦁' };
           return curUser.isTest ? `
           <span class="test-mode-tag">🧪 測試隔離模式（不影響 ${escapeHtml(primaryUser.name)} 紀錄）</span>
           <button type="button" class="btn btn-sm btn-ghost btn-clear-cur-test" id="btn-dash-reset-test">🧹 清空 ${escapeHtml(curUser.name)} 紀錄</button>
@@ -3990,7 +3990,7 @@ function downloadMarkdownReport(singleSession = false) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `二上國語診斷報告_${state.currentUser}_${new Date().toISOString().slice(0, 10)}.md`;
+  a.download = `二上國語診斷報告_${getCurrentUserObj().name}_${new Date().toISOString().slice(0, 10)}.md`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
