@@ -568,12 +568,19 @@ h1, h2, h3, h4 { margin: 0; line-height: 1.35; }
 .field { margin-bottom: 18px; }
 .field > label { display: block; font-weight: 800; font-size: 14px; color: var(--ink-2); margin-bottom: 8px; }
 .seg { display: flex; flex-wrap: wrap; gap: 6px; }
-.seg .chip { padding: 7px 12px; }
+.seg .chip { padding: 6px 11px; font-size: 13px; }
+.seg .chip small { font-family: var(--font-num); font-weight: 700; opacity: .78; }
+.seg .chip:disabled { opacity: .38; cursor: not-allowed; background: #f8fafc; }
+.chip.diff-easy.on { background: #dcfce7; border-color: #22c55e; color: #166534; }
+.chip.diff-mid.on { background: #fef3c7; border-color: #f59e0b; color: #92400e; }
+.chip.diff-hard.on { background: #ffe4e6; border-color: #f43f5e; color: #9f1239; }
 .check-list { display: grid; gap: 6px; max-height: 260px; overflow: auto; padding-right: 4px; }
 .check-list label {
   display: flex; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 12px;
   background: #fff; border: 1px solid var(--line); font-weight: 700; font-size: 14px; cursor: pointer;
 }
+.check-list label.unit-error-book { border-color: #fecdd3; background: #fff1f2; color: #9f1239; }
+.check-list label.disabled { opacity: .45; cursor: not-allowed; }
 .check-list input { accent-color: var(--primary); width: 18px; height: 18px; }
 .range-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .range-row input[type="range"] { flex: 1; min-width: 110px; accent-color: var(--primary); }
