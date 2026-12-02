@@ -293,4 +293,13 @@ body.bopomofo-off ruby.zy-ruby:not(.zy-always) {
   ruby.zy-ruby > rt {
     color: #1e293b;
   }
+  body.print-hide-zhuyin ruby.zy-ruby > rt,
+  body.print-hide-zhuyin .zy-rt {
+    display: none !important;
+  }
+}
+
+.zy-nowrap {
+  display: inline-block;
+  white-space: nowrap;
 }

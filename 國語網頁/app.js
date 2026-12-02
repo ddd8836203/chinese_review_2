@@ -12,17 +12,17 @@ const CLOUD_SYNC_URL_KEY = 'g2_chinese_firebase_db_url';
 const DEFAULT_FIREBASE_DB_URL = 'https://math-review-6-default-rtdb.asia-southeast1.firebasedatabase.app';
 
 const USER_THEME_MAP = {
-  Lan:      { role: '正式學員', color: '#4f46e5', bg: '#eef2ff' },
-  lan:      { role: '正式學員', color: '#4f46e5', bg: '#eef2ff' },
-  hugo_bro: { role: '正式學員', color: '#4f46e5', bg: '#eef2ff' },
-  Ben:      { role: '正式學員', color: '#ea580c', bg: '#ffedd5' },
-  Henry:    { role: '正式學員', color: '#059669', bg: '#d1fae5' },
-  Enoch:    { role: '正式學員', color: '#0284c7', bg: '#e0f2fe' },
-  Doo:      { role: '正式學員', color: '#9333ea', bg: '#f3e8ff' },
-  Margaret: { role: '正式學員', color: '#db2777', bg: '#fce7f3' },
-  test1:    { role: '測試帳號', color: '#0d9488', bg: '#ccfbf1' },
-  test2:    { role: '測試帳號', color: '#d97706', bg: '#fef3c7' },
-  test3:    { role: '測試帳號', color: '#e11d48', bg: '#ffe4e6' }
+  Lan:      { role: '正式學員', color: '#8f6824', primaryDark: '#704f18', bg: '#f5eedc', border: '#e5d8b8', strip: '#c8a24b', themeLabel: '燕麥奶油金' },
+  lan:      { role: '正式學員', color: '#8f6824', primaryDark: '#704f18', bg: '#f5eedc', border: '#e5d8b8', strip: '#c8a24b', themeLabel: '燕麥奶油金' },
+  hugo_bro: { role: '正式學員', color: '#8f6824', primaryDark: '#704f18', bg: '#f5eedc', border: '#e5d8b8', strip: '#c8a24b', themeLabel: '燕麥奶油金' },
+  Ben:      { role: '正式學員', color: '#2c6e85', primaryDark: '#1f5366', bg: '#e1f0f5', border: '#bddbe6', strip: '#549bb3', themeLabel: '白虎冰川青' },
+  Henry:    { role: '正式學員', color: '#3a735b', primaryDark: '#2b5845', bg: '#e3f0e9', border: '#c2dcd0', strip: '#5e9c81', themeLabel: '鼠尾草霧綠' },
+  Enoch:    { role: '正式學員', color: '#3d5494', primaryDark: '#2e4175', bg: '#e4e9f7', border: '#c7d2ed', strip: '#647cc0', themeLabel: '星空霧靛藍' },
+  Doo:      { role: '正式學員', color: '#475569', primaryDark: '#334155', bg: '#e6e9ef', border: '#cbd5e1', strip: '#64748b', themeLabel: '熊貓水墨灰' },
+  Margaret: { role: '正式學員', color: '#7d4e8a', primaryDark: '#613b6c', bg: '#f0e6f3', border: '#dcc6e2', strip: '#a97ab5', themeLabel: '乾燥藕荷紫' },
+  test1:    { role: '測試帳號', color: '#64748b', primaryDark: '#475569', bg: '#eaedf2', border: '#d3dae4', strip: '#94a3b8', themeLabel: '測試淺素灰' },
+  test2:    { role: '測試帳號', color: '#64748b', primaryDark: '#475569', bg: '#eaedf2', border: '#d3dae4', strip: '#94a3b8', themeLabel: '測試淺素灰' },
+  test3:    { role: '測試帳號', color: '#64748b', primaryDark: '#475569', bg: '#eaedf2', border: '#d3dae4', strip: '#94a3b8', themeLabel: '測試淺素灰' }
 };
 
 function getSyncEngine() {
@@ -64,10 +64,24 @@ const USERS = (() => {
     { id: 'test2',    name: 'Test 2',   icon: '🔬', isTest: true,  protected: false },
     { id: 'test3',    name: 'Test 3',   icon: '🤖', isTest: true,  protected: false }
   ];
-  return base.map(acc => ({
-    ...acc,
-    ...(USER_THEME_MAP[acc.id] || { role: acc.isTest ? '測試帳號' : '正式學員', color: '#4f46e5', bg: '#eef2ff' })
-  }));
+  return base.map(acc => {
+    const syncTheme = (sync && typeof sync.getAccountTheme === 'function') ? sync.getAccountTheme(acc.id) : acc.theme;
+    const fallback = USER_THEME_MAP[acc.id] || { role: acc.isTest ? '測試帳號' : '正式學員', color: '#4f46e5', primaryDark: '#3730a3', bg: '#eef2ff', border: '#c7d2fe', strip: '#4f46e5', themeLabel: '' };
+    if (syncTheme) {
+      return {
+        ...acc,
+        role: acc.isTest ? '測試帳號' : '正式學員',
+        color: syncTheme.primary,
+        primaryDark: syncTheme.primaryDark,
+        bg: syncTheme.soft,
+        border: syncTheme.border,
+        strip: syncTheme.topbarStrip,
+        themeLabel: syncTheme.label,
+        theme: syncTheme
+      };
+    }
+    return { ...acc, ...fallback };
+  });
 })();
 
 const ALL_BATCH_TYPES = ['寫國字', '寫注音', '造句短語', '課本精選', '段考真題'];
@@ -708,6 +722,10 @@ function updateNavBadge() {
 
 function updateNavUserUI() {
   const curUser = getCurrentUserObj();
+  const sync = getSyncEngine();
+  if (sync && typeof sync.applyAccountTheme === 'function') {
+    sync.applyAccountTheme(curUser.id, document);
+  }
   const btn = document.getElementById('nav-user');
   const iconEl = document.getElementById('nav-user-icon');
   const nameEl = document.getElementById('nav-user-name');
@@ -716,7 +734,7 @@ function updateNavUserUI() {
   if (btn) {
     btn.style.borderColor = curUser.color;
     btn.style.background = curUser.bg;
-    btn.style.color = curUser.color;
+    btn.style.color = curUser.primaryDark || curUser.color;
   }
 }
 
@@ -1075,15 +1093,17 @@ function openUserModal(options = {}) {
   const renderUserCards = (list) => list.map(u => {
     const isCurrent = !isFirstVisit && u.id === state.currentUser;
     const st = loadUserStatsSummary(u.id);
+    const uBorder = u.border || u.color;
+    const uStrip = u.strip || u.color;
     return `
-      <div class="user-profile-card ${isCurrent ? 'active' : ''}" style="--u-color: ${u.color}; --u-bg: ${u.bg};">
+      <div class="user-profile-card ${isCurrent ? 'active' : ''}" style="--u-color: ${u.color}; --u-bg: ${u.bg}; --u-border: ${uBorder}; --u-strip: ${uStrip};">
         <div class="u-card-left" data-pick-user="${u.id}">
           <span class="u-avatar">${u.icon}</span>
           <div class="u-info">
             <div class="u-name-row">
               <b>${escapeHtml(u.name)}</b>
-              <span class="u-role-tag" style="background:${u.bg}; color:${u.color};">${escapeHtml(u.role)}</span>
-              ${isCurrent ? `<span class="u-cur-badge">✔ 使用中</span>` : ''}
+              <span class="u-role-tag" style="background:#ffffff; color:${u.primaryDark || u.color}; border:1px solid ${uBorder};">${escapeHtml(u.themeLabel || u.role)}</span>
+              ${isCurrent ? `<span class="u-cur-badge" style="color:${u.primaryDark || u.color};">✔ 使用中</span>` : ''}
             </div>
             <div class="u-stats-row">
               <span>掌握度 <b>${st.pct}%</b> (${st.mastered}題)</span>
@@ -1096,9 +1116,9 @@ function openUserModal(options = {}) {
         </div>
         <div class="u-card-actions">
           ${isFirstVisit ? `
-            <button type="button" class="btn btn-sm btn-primary" data-pick-user="${u.id}">選擇</button>
+            <button type="button" class="btn btn-sm btn-primary" data-pick-user="${u.id}" style="background:${u.color};border-color:${u.color};color:#fff;box-shadow:none;">選擇</button>
           ` : `
-            ${!isCurrent ? `<button type="button" class="btn btn-sm btn-primary" data-pick-user="${u.id}">切換</button>` : ''}
+            ${!isCurrent ? `<button type="button" class="btn btn-sm btn-primary" data-pick-user="${u.id}" style="background:${u.color};border-color:${u.color};color:#fff;box-shadow:none;">切換</button>` : ''}
             ${u.isTest ? `
               <button type="button" class="btn btn-sm btn-ghost btn-reset-test" data-reset-user="${u.id}">🧹 清空</button>
             ` : `
