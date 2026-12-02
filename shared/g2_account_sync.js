@@ -19,18 +19,26 @@
   const LEGACY_USER_IDS = ['hugo_bro', 'lan'];
 
   const ACCOUNTS = [
-    { id: 'Lan', name: 'Ian', icon: '🦁', isTest: false, protected: true },
-    { id: 'test1', name: 'Test 1', icon: '🧪', isTest: true, protected: false },
-    { id: 'test2', name: 'Test 2', icon: '🔬', isTest: true, protected: false },
-    { id: 'test3', name: 'Test 3', icon: '🤖', isTest: true, protected: false }
+    { id: 'Lan',      name: 'Ian',      icon: '🦁', isTest: false, protected: true },
+    { id: 'Ben',      name: 'Ben',      icon: '🐯', isTest: false, protected: true },
+    { id: 'Henry',    name: 'Henry',    icon: '🦖', isTest: false, protected: true },
+    { id: 'Enoch',    name: 'Enoch',    icon: '🚀', isTest: false, protected: true },
+    { id: 'Doo',      name: 'Doo',      icon: '🐼', isTest: false, protected: true },
+    { id: 'Margaret', name: 'Margaret', icon: '🦄', isTest: false, protected: true },
+    { id: 'test1',    name: 'Test 1',   icon: '🧪', isTest: true,  protected: false },
+    { id: 'test2',    name: 'Test 2',   icon: '🔬', isTest: true,  protected: false },
+    { id: 'test3',    name: 'Test 3',   icon: '🤖', isTest: true,  protected: false }
   ];
 
   function normalizeUserId(uid) {
     const raw = String(uid || '').trim();
     if (!raw) return DEFAULT_USER_ID;
     const lower = raw.toLowerCase();
-    if (lower === 'lan' || lower === 'hugo_bro') return 'Lan';
-    return raw;
+    if (lower === 'lan' || lower === 'ian' || lower === 'hugo_bro') return 'Lan';
+    const matched = ACCOUNTS.find(function (u) {
+      return u.id.toLowerCase() === lower || u.name.toLowerCase() === lower;
+    });
+    return matched ? matched.id : raw;
   }
 
   function getAccount(uid) {

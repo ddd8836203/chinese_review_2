@@ -15,6 +15,11 @@ const USER_THEME_MAP = {
   Lan:      { role: '正式學員', color: '#4f46e5', bg: '#eef2ff' },
   lan:      { role: '正式學員', color: '#4f46e5', bg: '#eef2ff' },
   hugo_bro: { role: '正式學員', color: '#4f46e5', bg: '#eef2ff' },
+  Ben:      { role: '正式學員', color: '#ea580c', bg: '#ffedd5' },
+  Henry:    { role: '正式學員', color: '#059669', bg: '#d1fae5' },
+  Enoch:    { role: '正式學員', color: '#0284c7', bg: '#e0f2fe' },
+  Doo:      { role: '正式學員', color: '#9333ea', bg: '#f3e8ff' },
+  Margaret: { role: '正式學員', color: '#db2777', bg: '#fce7f3' },
   test1:    { role: '測試帳號', color: '#0d9488', bg: '#ccfbf1' },
   test2:    { role: '測試帳號', color: '#d97706', bg: '#fef3c7' },
   test3:    { role: '測試帳號', color: '#e11d48', bg: '#ffe4e6' }
@@ -49,10 +54,15 @@ migrateLegacyAccountStorage();
 const USERS = (() => {
   const sync = getSyncEngine();
   const base = (sync && Array.isArray(sync.ACCOUNTS)) ? sync.ACCOUNTS : [
-    { id: 'Lan', name: 'Ian', icon: '🦁', isTest: false, protected: true },
-    { id: 'test1', name: 'Test 1', icon: '🧪', isTest: true, protected: false },
-    { id: 'test2', name: 'Test 2', icon: '🔬', isTest: true, protected: false },
-    { id: 'test3', name: 'Test 3', icon: '🤖', isTest: true, protected: false }
+    { id: 'Lan',      name: 'Ian',      icon: '🦁', isTest: false, protected: true },
+    { id: 'Ben',      name: 'Ben',      icon: '🐯', isTest: false, protected: true },
+    { id: 'Henry',    name: 'Henry',    icon: '🦖', isTest: false, protected: true },
+    { id: 'Enoch',    name: 'Enoch',    icon: '🚀', isTest: false, protected: true },
+    { id: 'Doo',      name: 'Doo',      icon: '🐼', isTest: false, protected: true },
+    { id: 'Margaret', name: 'Margaret', icon: '🦄', isTest: false, protected: true },
+    { id: 'test1',    name: 'Test 1',   icon: '🧪', isTest: true,  protected: false },
+    { id: 'test2',    name: 'Test 2',   icon: '🔬', isTest: true,  protected: false },
+    { id: 'test3',    name: 'Test 3',   icon: '🤖', isTest: true,  protected: false }
   ];
   return base.map(acc => ({
     ...acc,
@@ -78,12 +88,75 @@ const PRINT_BAND_DEFS = [
   { id: 'hard', label: '🔴 進階 ★4-5', match: q => (q.difficulty || 2) >= 4 }
 ];
 
+const UNKNOWN_DEVICE_DEFAULT_USER_ID = 'test1';
+
+function hasExistingLegacyLanData() {
+  try {
+    const legacyKeys = ['errorCounts', 'correctCounts', 'masteredIds', 'errorBook', 'full_history'];
+    return legacyKeys.some(k => {
+      const raw = localStorage.getItem(`${STORAGE_PREFIX}u_Lan_${k}`);
+      if (!raw) return false;
+      const trimmed = raw.trim();
+      return trimmed.length > 2 && trimmed !== '{}' && trimmed !== '[]';
+    });
+  } catch (e) {
+    return false;
+  }
+}
+
 function getInitialUserId() {
   const saved = localStorage.getItem(ACTIVE_USER_KEY);
   const sync = getSyncEngine();
   const norm = (sync && typeof sync.normalizeUserId === 'function' && saved) ? sync.normalizeUserId(saved) : saved;
   if (norm && USERS.some(u => u.id === norm)) return norm;
-  return (sync && sync.DEFAULT_USER_ID) || 'Lan';
+
+  if (hasExistingLegacyLanData()) {
+    try { localStorage.setItem(ACTIVE_USER_KEY, 'Lan'); } catch (e) {}
+    return 'Lan';
+  }
+  return UNKNOWN_DEVICE_DEFAULT_USER_ID;
+}
+
+function hasSavedUserOnDevice() {
+  try {
+    const saved = localStorage.getItem(ACTIVE_USER_KEY);
+    const sync = getSyncEngine();
+    const norm = (sync && typeof sync.normalizeUserId === 'function' && saved) ? sync.normalizeUserId(saved) : saved;
+    if (norm && USERS.some(u => u.id === norm)) return true;
+
+    if (hasExistingLegacyLanData()) {
+      localStorage.setItem(ACTIVE_USER_KEY, 'Lan');
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+function buildUserShareUrl(uid) {
+  return `${window.location.origin}${window.location.pathname}?user=${encodeURIComponent(uid)}`;
+}
+
+async function copyTextWithFallback(text) {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (e) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return !!ok;
+  } catch (e) {
+    return false;
+  }
 }
 
 function getInitialBopomofoEnabled() {
@@ -989,7 +1062,8 @@ function openLightbox(imgSrc, title = '考卷原圖檢視') {
   };
 }
 
-function openUserModal() {
+function openUserModal(options = {}) {
+  const isFirstVisit = !!(options && options.firstVisit);
   let modal = document.getElementById('user-modal');
   if (!modal) {
     modal = document.createElement('div');
@@ -998,76 +1072,112 @@ function openUserModal() {
     document.body.appendChild(modal);
   }
 
-  const renderModalContent = () => {
-    const userCardsHtml = USERS.map(u => {
-      const isCurrent = u.id === state.currentUser;
-      const st = loadUserStatsSummary(u.id);
-      return `
-        <div class="user-profile-card ${isCurrent ? 'active' : ''}" style="--u-color: ${u.color}; --u-bg: ${u.bg};">
-          <div class="u-card-left" data-pick-user="${u.id}">
-            <span class="u-avatar">${u.icon}</span>
-            <div class="u-info">
-              <div class="u-name-row">
-                <b>${escapeHtml(u.name)}</b>
-                <span class="u-role-tag" style="background:${u.bg}; color:${u.color};">${escapeHtml(u.role)}</span>
-                ${isCurrent ? `<span class="u-cur-badge">✔ 使用中</span>` : ''}
-              </div>
-              <div class="u-stats-row">
-                <span>掌握度 <b>${st.pct}%</b> (${st.mastered}題)</span>
-                <span>·</span>
-                <span class="${st.errCount > 0 ? 'err-txt' : ''}">錯題 <b>${st.errCount}</b></span>
-                <span>·</span>
-                <span>練習 <b>${st.sessions}</b> 場</span>
-              </div>
+  const renderUserCards = (list) => list.map(u => {
+    const isCurrent = !isFirstVisit && u.id === state.currentUser;
+    const st = loadUserStatsSummary(u.id);
+    return `
+      <div class="user-profile-card ${isCurrent ? 'active' : ''}" style="--u-color: ${u.color}; --u-bg: ${u.bg};">
+        <div class="u-card-left" data-pick-user="${u.id}">
+          <span class="u-avatar">${u.icon}</span>
+          <div class="u-info">
+            <div class="u-name-row">
+              <b>${escapeHtml(u.name)}</b>
+              <span class="u-role-tag" style="background:${u.bg}; color:${u.color};">${escapeHtml(u.role)}</span>
+              ${isCurrent ? `<span class="u-cur-badge">✔ 使用中</span>` : ''}
+            </div>
+            <div class="u-stats-row">
+              <span>掌握度 <b>${st.pct}%</b> (${st.mastered}題)</span>
+              <span>·</span>
+              <span class="${st.errCount > 0 ? 'err-txt' : ''}">錯題 <b>${st.errCount}</b></span>
+              <span>·</span>
+              <span>練習 <b>${st.sessions}</b> 場</span>
             </div>
           </div>
-          <div class="u-card-actions">
+        </div>
+        <div class="u-card-actions">
+          ${isFirstVisit ? `
+            <button type="button" class="btn btn-sm btn-primary" data-pick-user="${u.id}">選擇</button>
+          ` : `
             ${!isCurrent ? `<button type="button" class="btn btn-sm btn-primary" data-pick-user="${u.id}">切換</button>` : ''}
             ${u.isTest ? `
               <button type="button" class="btn btn-sm btn-ghost btn-reset-test" data-reset-user="${u.id}">🧹 清空</button>
             ` : `
+              <button type="button" class="btn btn-sm btn-ghost btn-copy-link" data-copy-user-link="${u.id}" title="複製專屬網址傳給家長">🔗 連結</button>
               <span class="u-protect-tag">🔒 保護中</span>
             `}
-          </div>
+          `}
         </div>
-      `;
-    }).join('');
+      </div>
+    `;
+  }).join('');
+
+  const renderModalContent = () => {
+    const formalUsers = USERS.filter(u => !u.isTest);
+    const testUsers = USERS.filter(u => u.isTest);
 
     modal.innerHTML = `
-      <div class="user-modal-panel glass" role="dialog" aria-label="切換學習帳號與雲端設定">
+      <div class="user-modal-panel glass" role="dialog" aria-label="${isFirstVisit ? '首次使用請選擇學員' : '切換學習帳號與雲端設定'}">
         <div class="user-modal-head">
           <div>
-            <h3>👥 切換使用人員（錯題本與進度獨立隔離）</h3>
-            <p class="muted" style="font-size: 13px; margin: 4px 0 0;">測試帳號可一鍵清空重測，絕不影響 ${escapeHtml((USERS && USERS[0] && USERS[0].name) || 'Ian')} 的正式學習紀錄。</p>
+            <h3>${isFirstVisit ? '👋 歡迎！請先點選你的名字' : '👥 切換使用人員（錯題本與進度獨立隔離）'}</h3>
+            <p class="muted" style="font-size: 13px; margin: 4px 0 0;">${isFirstVisit
+              ? '點選一次後這台裝置就會自動記住你的帳號，每位學員進度與錯題完全獨立。'
+              : '每位正式學員皆有獨立雲端進度與保護鎖；點「🔗 連結」可複製專屬網址給家長。'}</p>
           </div>
-          <button type="button" class="btn-close-drawer" id="user-modal-close">✕</button>
+          ${isFirstVisit ? '' : '<button type="button" class="btn-close-drawer" id="user-modal-close">✕</button>'}
         </div>
 
-        <div class="user-cards-list">${userCardsHtml}</div>
+        <div class="user-modal-body">
+          <div class="user-group-title">🎓 正式學員（${formalUsers.length} 位・進度保護中）</div>
+          <div class="user-cards-list">${renderUserCards(formalUsers)}</div>
 
-        <div class="cloud-sync-box">
-          <div class="cloud-sync-head">
-            <span>☁️ 跨裝置雲端同步（Firebase Realtime DB）</span>
-            <span class="cloud-badge ${state.cloudDbUrl ? 'on' : ''}">${state.cloudDbUrl ? '🟢 已掛載 /g2_chinese_users' : '⚪ 本機獨立儲存'}</span>
-          </div>
-          <div class="cloud-input-row">
-            <input type="url" id="input-cloud-url" placeholder="貼上 https://你的專案.firebasedatabase.app" value="${escapeHtml(state.cloudDbUrl || '')}">
-            <button type="button" class="btn btn-primary btn-sm" id="btn-save-cloud">儲存並同步</button>
-          </div>
-          <div class="cloud-sync-hint">
-            與六年級、二上數學完全隔離，二上國語進度獨立儲存在 <code>/g2_chinese_users/${escapeHtml(state.currentUser)}.json</code>。
-          </div>
+          <div class="user-group-title">🧪 測試隔離帳號（可一鍵清空）</div>
+          <div class="user-cards-list">${renderUserCards(testUsers)}</div>
+
+          ${isFirstVisit ? '' : `
+            <div class="cloud-sync-box">
+              <div class="cloud-sync-head">
+                <span>☁️ 跨裝置雲端同步（Firebase Realtime DB）</span>
+                <span class="cloud-badge ${state.cloudDbUrl ? 'on' : ''}">${state.cloudDbUrl ? '🟢 已掛載 /g2_chinese_users' : '⚪ 本機獨立儲存'}</span>
+              </div>
+              <div class="cloud-input-row">
+                <input type="url" id="input-cloud-url" placeholder="貼上 https://你的專案.firebasedatabase.app" value="${escapeHtml(state.cloudDbUrl || '')}">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-save-cloud">儲存並同步</button>
+              </div>
+              <div class="cloud-sync-hint">
+                與六年級、二上數學完全隔離，二上國語進度獨立儲存在 <code>/g2_chinese_users/${escapeHtml(state.currentUser)}.json</code>。
+              </div>
+            </div>
+          `}
         </div>
       </div>
     `;
 
-    document.getElementById('user-modal-close').onclick = () => { modal.style.display = 'none'; };
+    const closeBtn = document.getElementById('user-modal-close');
+    if (closeBtn) closeBtn.onclick = () => { modal.style.display = 'none'; };
+
     modal.querySelectorAll('[data-pick-user]').forEach(el => {
       el.onclick = () => {
         switchUser(el.getAttribute('data-pick-user'));
         modal.style.display = 'none';
       };
     });
+
+    modal.querySelectorAll('[data-copy-user-link]').forEach(btn => {
+      btn.onclick = async (e) => {
+        e.stopPropagation();
+        const uid = btn.getAttribute('data-copy-user-link');
+        const uObj = USERS.find(x => x.id === uid);
+        const shareUrl = buildUserShareUrl(uid);
+        const ok = await copyTextWithFallback(shareUrl);
+        if (ok) {
+          showToast(`🔗 已複製 ${uObj ? uObj.name : uid} 的專屬連結！`);
+        } else {
+          window.prompt(`複製 ${uObj ? uObj.name : uid} 的專屬連結：`, shareUrl);
+        }
+      };
+    });
+
     modal.querySelectorAll('[data-reset-user]').forEach(btn => {
       btn.onclick = (e) => {
         e.stopPropagation();
@@ -1096,7 +1206,9 @@ function openUserModal() {
     }
   };
 
-  modal.onclick = (e) => { if (e.target === modal) modal.style.display = 'none'; };
+  modal.onclick = (e) => {
+    if (!isFirstVisit && e.target === modal) modal.style.display = 'none';
+  };
   renderModalContent();
   modal.style.display = 'flex';
 }
@@ -1275,34 +1387,26 @@ function renderDashboardView() {
     `;
   }).join('');
 
+  const curStats = loadUserStatsSummary(curUser.id);
   const userSwitcherHtml = `
     <section class="user-switcher-bar glass" style="--active-user-color: ${curUser.color}; --active-user-bg: ${curUser.bg};">
       <div class="user-bar-left">
-        <span class="user-bar-label">👤 目前使用人員：</span>
-        <div class="user-pills-row">
-          ${USERS.map(u => {
-            const active = u.id === state.currentUser;
-            const st = loadUserStatsSummary(u.id);
-            return `
-              <button type="button" class="user-pill-btn ${active ? 'active' : ''}" data-quick-user="${u.id}" style="--u-color: ${u.color}; --u-bg: ${u.bg};">
-                <span>${u.icon} ${escapeHtml(u.name)}</span>
-                ${st.errCount > 0 ? `<b class="u-err-dot" title="${st.errCount} 題待消滅">${st.errCount}</b>` : ''}
-              </button>
-            `;
-          }).join('')}
-        </div>
+        <span class="user-bar-label">👤 目前學員：</span>
+        <span class="user-active-chip" style="--u-color: ${curUser.color}; --u-bg: ${curUser.bg};">
+          <span>${curUser.icon} ${escapeHtml(curUser.name)}</span>
+          ${curStats.errCount > 0 ? `<b class="u-err-dot" title="${curStats.errCount} 題待消滅">${curStats.errCount}</b>` : ''}
+        </span>
+        ${curUser.isTest ? `
+          <span class="test-mode-tag">🧪 測試隔離模式（不影響正式學員紀錄）</span>
+        ` : `
+          <span class="hugo-mode-tag" style="background: ${curUser.bg}; color: ${curUser.color}; border-color: ${curUser.color}33;">🔒 正式學習模式（進度保護中）</span>
+        `}
       </div>
       <div class="user-bar-right">
-        ${(() => {
-          const primaryUser = (USERS && USERS[0]) ? USERS[0] : { name: 'Ian', icon: '🦁' };
-          return curUser.isTest ? `
-          <span class="test-mode-tag">🧪 測試隔離模式（不影響 ${escapeHtml(primaryUser.name)} 紀錄）</span>
+        ${curUser.isTest ? `
           <button type="button" class="btn btn-sm btn-ghost btn-clear-cur-test" id="btn-dash-reset-test">🧹 清空 ${escapeHtml(curUser.name)} 紀錄</button>
-        ` : `
-          <span class="hugo-mode-tag">${primaryUser.icon || '🦁'} ${escapeHtml(primaryUser.name)} 正式學習模式（進度保護中）</span>
-        `;
-        })()}
-        <button type="button" class="btn btn-sm btn-ghost" id="btn-open-user-modal">⚙️ 帳號與雲端</button>
+        ` : ''}
+        <button type="button" class="btn btn-sm btn-primary" id="btn-open-user-modal">👥 切換帳號 / 雲端</button>
       </div>
     </section>
   `;
@@ -1422,9 +1526,6 @@ function renderDashboardView() {
     });
   });
 
-  app.querySelectorAll('[data-quick-user]').forEach(btn => {
-    btn.addEventListener('click', () => switchUser(btn.getAttribute('data-quick-user')));
-  });
   const resetTestBtn = document.getElementById('btn-dash-reset-test');
   if (resetTestBtn) {
     resetTestBtn.addEventListener('click', () => {
@@ -1434,7 +1535,7 @@ function renderDashboardView() {
     });
   }
   const openModalBtn = document.getElementById('btn-open-user-modal');
-  if (openModalBtn) openModalBtn.addEventListener('click', openUserModal);
+  if (openModalBtn) openModalBtn.addEventListener('click', () => openUserModal());
 
   app.querySelectorAll('[data-exam-select]').forEach(sel => {
     sel.addEventListener('change', () => {
@@ -4338,6 +4439,9 @@ function checkDeepLinkOnLoad() {
 
 window.addEventListener('DOMContentLoaded', () => {
   applyBopomofoState();
+  const openedByDeepLink = checkDeepLinkOnLoad();
+  const needsFirstPick = !openedByDeepLink && !hasSavedUserOnDevice();
+
   updateNavUserUI();
   updateNavBadge();
 
@@ -4349,8 +4453,13 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('nav-print').onclick = () => renderPrintSetupView();
   document.getElementById('nav-export').onclick = () => renderExportView();
 
-  if (!checkDeepLinkOnLoad()) {
+  if (!openedByDeepLink) {
     renderDashboardView();
   }
-  syncFromCloud(state.currentUser, false);
+
+  if (needsFirstPick) {
+    openUserModal({ firstVisit: true });
+  } else {
+    syncFromCloud(state.currentUser, false);
+  }
 });
