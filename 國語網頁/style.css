@@ -1091,6 +1091,15 @@ html[data-is-test-user="1"] .topbar { border-top-style: dashed; }
    ========================================================= */
 .user-switch-btn { border: 2px solid var(--primary); font-weight: 800; }
 .user-switch-btn .user-caret { font-size: 11px; opacity: 0.75; }
+.user-switch-btn[data-device-locked="1"] { box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.08); }
+.user-switch-btn[data-device-locked="1"] .user-caret { opacity: 1; font-size: 12px; }
+.device-lock-box {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin: 12px 0 6px; padding: 10px 14px; border-radius: 14px;
+  background: var(--primary-soft, #f1f5f9); border: 1.5px solid var(--theme-border, #cbd5e1);
+  font-size: 13px; color: #334155;
+}
+.device-lock-box strong { color: var(--primary-dark, #0f172a); }
 
 .user-switcher-bar {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
@@ -1713,5 +1722,6 @@ html[data-is-test-user="1"] .topbar { border-top-style: dashed; }
   .brand-mark { width: 26px; height: 26px; font-size: 14px; }
   .brand-text h1 { font-size: 12.5px; }
   .nav-btn { padding: 5px 6px; font-size: 11.5px; }
-  #nav-user-name { max-width: 58px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
+  #nav-user-icon, #nav-user-name { display: inline-block; }
+  #nav-user-name { max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 }

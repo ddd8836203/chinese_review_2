@@ -3,6 +3,7 @@ AGENTS.md
 *.log
 plans/
 temp/
+backups/
 tests/
 chinese_data/
 math_data/

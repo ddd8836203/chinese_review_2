@@ -25,8 +25,31 @@ const USER_THEME_MAP = {
   test3:    { role: '測試帳號', color: '#64748b', primaryDark: '#475569', bg: '#eaedf2', border: '#d3dae4', strip: '#94a3b8', themeLabel: '測試淺素灰' }
 };
 
+const GUARD_PREFIX = 'g2_chinese_v1_';
+
 function getSyncEngine() {
   return window.G2AccountSync || null;
+}
+
+function getGuardEngine() {
+  return window.G2AccountGuard || null;
+}
+
+function getUserThemeObj(uid) {
+  const sync = getSyncEngine();
+  if (sync && typeof sync.getAccountTheme === 'function') {
+    const t = sync.getAccountTheme(uid);
+    if (t) return t;
+  }
+  const u = USERS.find(x => x.id === uid) || {};
+  return {
+    primary: u.color || '#5b4bdb',
+    primaryDark: u.primaryDark || u.color || '#4338ca',
+    soft: u.bg || '#ede9fe',
+    border: u.border || '#cbd5e1',
+    topbarStrip: u.strip || u.color || '#5b4bdb',
+    label: u.themeLabel || ''
+  };
 }
 
 function migrateLegacyAccountStorage() {
@@ -54,7 +77,7 @@ migrateLegacyAccountStorage();
 const USERS = (() => {
   const sync = getSyncEngine();
   const base = (sync && Array.isArray(sync.ACCOUNTS)) ? sync.ACCOUNTS : [
-    { id: 'Lan',      name: 'Ian',      icon: '🦁', isTest: false, protected: true },
+    { id: 'Lan',      name: 'Lan',      icon: '🦁', isTest: false, protected: true },
     { id: 'Ben',      name: 'Ben',      icon: '🐯', isTest: false, protected: true },
     { id: 'Henry',    name: 'Henry',    icon: '🦖', isTest: false, protected: true },
     { id: 'Enoch',    name: 'Enoch',    icon: '🚀', isTest: false, protected: true },
@@ -146,8 +169,9 @@ function hasSavedUserOnDevice() {
   return false;
 }
 
-function buildUserShareUrl(uid) {
-  return `${window.location.origin}${window.location.pathname}?user=${encodeURIComponent(uid)}`;
+function buildUserShareUrl(uid, withLock = true) {
+  const lockQuery = withLock ? '&lock=1' : '';
+  return `${window.location.origin}${window.location.pathname}?user=${encodeURIComponent(uid)}${lockQuery}`;
 }
 
 async function copyTextWithFallback(text) {
@@ -539,7 +563,7 @@ function resetTestUser(uid) {
   const sync = getSyncEngine();
   const uObj = USERS.find(x => x.id === uid);
   if (!uObj || (sync ? !sync.canResetUser(uid) : !uObj.isTest)) {
-    showToast(`🔒 正式學員 ${uObj ? uObj.name : 'Ian'} 資料受保護，禁止清空！`);
+    showToast(`🔒 正式學員 ${uObj ? uObj.name : 'Lan'} 資料受保護，禁止清空！`);
     return;
   }
 
@@ -723,18 +747,27 @@ function updateNavBadge() {
 function updateNavUserUI() {
   const curUser = getCurrentUserObj();
   const sync = getSyncEngine();
+  const guard = getGuardEngine();
   if (sync && typeof sync.applyAccountTheme === 'function') {
     sync.applyAccountTheme(curUser.id, document);
   }
+  const lockedUid = guard ? guard.getDeviceLockUid(GUARD_PREFIX) : '';
+  const isLocked = !!(lockedUid && lockedUid === curUser.id && !curUser.isTest);
   const btn = document.getElementById('nav-user');
   const iconEl = document.getElementById('nav-user-icon');
   const nameEl = document.getElementById('nav-user-name');
+  const caretEl = btn ? btn.querySelector('.user-caret') : null;
   if (iconEl) iconEl.textContent = curUser.icon;
   if (nameEl) nameEl.textContent = curUser.name;
+  if (caretEl) caretEl.textContent = isLocked ? '🔒' : '▾';
   if (btn) {
     btn.style.borderColor = curUser.color;
     btn.style.background = curUser.bg;
     btn.style.color = curUser.primaryDark || curUser.color;
+    btn.setAttribute('data-device-locked', isLocked ? '1' : '0');
+    btn.setAttribute('title', isLocked
+      ? `已鎖定這台裝置給 ${curUser.name}（點擊查看或解除鎖定）`
+      : '切換使用人員 / 帳號管理');
   }
 }
 
@@ -1154,6 +1187,20 @@ function openUserModal(options = {}) {
           <div class="user-group-title">🧪 測試隔離帳號（可一鍵清空）</div>
           <div class="user-cards-list">${renderUserCards(testUsers)}</div>
 
+          ${isFirstVisit ? '' : (() => {
+            const curU = getCurrentUserObj();
+            const g = getGuardEngine();
+            const isLocked = !!(g && !curU.isTest && g.getDeviceLockUid(GUARD_PREFIX) === curU.id);
+            return !curU.isTest ? `
+              <div class="device-lock-box">
+                <span>${isLocked
+                  ? `🔒 已鎖定這台裝置只給 <strong>${escapeHtml(curU.icon + ' ' + curU.name)}</strong> 使用`
+                  : `🔓 這是固定裝置嗎？可鎖定給 <strong>${escapeHtml(curU.icon + ' ' + curU.name)}</strong> 防誤切`}</span>
+                <button type="button" class="btn btn-sm ${isLocked ? 'btn-ghost' : 'btn-primary'}" id="btn-toggle-device-lock">${isLocked ? '解除鎖定' : '🔒 鎖定這台裝置'}</button>
+              </div>
+            ` : '';
+          })()}
+
           ${isFirstVisit ? '' : `
             <div class="cloud-sync-box">
               <div class="cloud-sync-head">
@@ -1178,22 +1225,83 @@ function openUserModal(options = {}) {
 
     modal.querySelectorAll('[data-pick-user]').forEach(el => {
       el.onclick = () => {
-        switchUser(el.getAttribute('data-pick-user'));
+        const targetUid = el.getAttribute('data-pick-user');
+        const targetObj = USERS.find(x => x.id === targetUid);
+        const guard = getGuardEngine();
+        if (!targetObj) return;
+
+        const applyPickedUser = (uid, isFormal) => {
+          if (guard) {
+            const lockedUid = guard.getDeviceLockUid(GUARD_PREFIX);
+            if (lockedUid && lockedUid !== uid) guard.setDeviceLockUid(GUARD_PREFIX, null);
+            guard.markSessionConfirmed(GUARD_PREFIX, uid, Date.now());
+          }
+          switchUser(uid);
+          modal.style.display = 'none';
+          if (isFormal) {
+            updateNavUserUI();
+          }
+        };
+
+        // 已在使用的同帳號且非首次選角，直接關閉並記錄本次確認
+        if (!isFirstVisit && targetUid === state.currentUser) {
+          if (guard) guard.markSessionConfirmed(GUARD_PREFIX, targetUid, Date.now());
+          modal.style.display = 'none';
+          return;
+        }
+
+        // 測試帳號直接切換免九宮格
+        if (targetObj.isTest || !guard) {
+          applyPickedUser(targetUid, false);
+          return;
+        }
+
+        // 正式學員：走 3×3 英文字母九宮格拼名解鎖
         modal.style.display = 'none';
+        guard.openLetterPadModal({
+          account: targetObj,
+          theme: getUserThemeObj(targetObj.id),
+          onSuccess: () => {
+            applyPickedUser(targetObj.id, true);
+          },
+          onCancel: () => {
+            modal.style.display = 'flex';
+          }
+        });
       };
     });
+
+    const toggleLockBtn = document.getElementById('btn-toggle-device-lock');
+    if (toggleLockBtn) {
+      toggleLockBtn.onclick = () => {
+        const guard = getGuardEngine();
+        const curU = getCurrentUserObj();
+        if (!guard || curU.isTest) return;
+        const isLocked = guard.getDeviceLockUid(GUARD_PREFIX) === curU.id;
+        if (isLocked) {
+          guard.setDeviceLockUid(GUARD_PREFIX, null);
+          showToast(`🔓 已解除 ${curU.name} 的本機裝置鎖定`);
+        } else {
+          guard.setDeviceLockUid(GUARD_PREFIX, curU.id);
+          guard.markSessionConfirmed(GUARD_PREFIX, curU.id, Date.now());
+          showToast(`🔒 已鎖定這台裝置給 ${curU.icon} ${curU.name}`);
+        }
+        updateNavUserUI();
+        renderModalContent();
+      };
+    }
 
     modal.querySelectorAll('[data-copy-user-link]').forEach(btn => {
       btn.onclick = async (e) => {
         e.stopPropagation();
         const uid = btn.getAttribute('data-copy-user-link');
         const uObj = USERS.find(x => x.id === uid);
-        const shareUrl = buildUserShareUrl(uid);
+        const shareUrl = buildUserShareUrl(uid, true);
         const ok = await copyTextWithFallback(shareUrl);
         if (ok) {
-          showToast(`🔗 已複製 ${uObj ? uObj.name : uid} 的專屬連結！`);
+          showToast(`🔗 已複製 ${uObj ? uObj.name : uid} 的專屬鎖定連結！`);
         } else {
-          window.prompt(`複製 ${uObj ? uObj.name : uid} 的專屬連結：`, shareUrl);
+          window.prompt(`複製 ${uObj ? uObj.name : uid} 的專屬鎖定連結：`, shareUrl);
         }
       };
     });
@@ -4436,9 +4544,43 @@ function renderExportView() {
 // ============================================================================
 // 12. 初始化與 QR 深層連結解析
 // ============================================================================
+function loadQuizFromDeepLink(resolved) {
+  if (!resolved || !resolved.items || resolved.items.length === 0) return false;
+  const matched = expandAndOrderPassageGroups(resolved.items);
+  if (matched.length === 0) return false;
+  window.history.replaceState({}, document.title, window.location.pathname);
+  const isErrSheet = resolved.modeParam === 'error_book';
+  state.quizTitle = isErrSheet
+    ? `🔥 A4 錯題消滅卷掃碼對答案 (${matched.length}題)`
+    : resolved.schoolParam
+      ? `🏫 ${resolved.schoolParam}・掃碼對答案 (${matched.length}題)`
+      : `🖨️ A4 考卷掃碼對答案 (${matched.length}題)`;
+  state.quizMode = isErrSheet ? 'error_book' : 'qr_sheet';
+  state.currentUnitId = null;
+  state.currentTopicId = null;
+  state.quizQuestions = matched;
+  state.quizIndex = 0;
+  state.answers = {};
+  state.groupRevealed = {};
+  state.optionOrders = {};
+  state.imgModeQuestions = {};
+  state.questionStartTimes = {};
+  matched.forEach(q => {
+    if (q.type === 'mcq' && Array.isArray(q.options)) state.optionOrders[q.id] = [...q.options];
+  });
+  state.view = 'quiz';
+  renderQuizQuestion();
+  showToast(isErrSheet ? '🔥 已載入 A4 錯題消滅卷專屬題目，答對自動消滅錯題！' : '📱 已載入 A4 考卷專屬題目，開始對答案！');
+  return true;
+}
+
 function checkDeepLinkOnLoad() {
   const bank = getCleanBank();
   const sync = getSyncEngine();
+  const guard = getGuardEngine();
+  const params = new URLSearchParams(window.location.search);
+  const hasLockParam = params.get('lock') === '1';
+
   let resolved = null;
   if (typeof window !== 'undefined' && window.PrintQRCore && typeof window.PrintQRCore.resolveOrderedItemsFromParams === 'function') {
     resolved = window.PrintQRCore.resolveOrderedItemsFromParams(window.location.search, bank, {
@@ -4446,7 +4588,6 @@ function checkDeepLinkOnLoad() {
       filterByUnit: (list, uId) => list.filter(q => belongsToUnit(q, uId))
     });
   } else {
-    const params = new URLSearchParams(window.location.search);
     const userParam = (params.get('user') || '').trim();
     const modeParam = (params.get('mode') || '').trim();
     const schoolParam = (params.get('school') || '').trim();
@@ -4484,50 +4625,128 @@ function checkDeepLinkOnLoad() {
 
   const rawUParam = resolved.userParam;
   const uParam = (sync && typeof sync.normalizeUserId === 'function' && rawUParam) ? sync.normalizeUserId(rawUParam) : rawUParam;
+  const isValidUrlUser = !!(uParam && USERS.some(u => u.id === uParam));
+  const hasQuizItems = !!(resolved.items && resolved.items.length > 0);
+  const savedOnDevice = hasSavedUserOnDevice();
+  const lockedUid = guard ? guard.getDeviceLockUid(GUARD_PREFIX) : '';
+  const conflictMode = guard
+    ? guard.evaluateUrlUserConflict({
+        savedUid: savedOnDevice ? state.currentUser : '',
+        urlUid: uParam,
+        lockedUid: lockedUid,
+        isValidUser: isValidUrlUser
+      })
+    : (isValidUrlUser ? (savedOnDevice ? 'conflict' : 'first_bind') : 'none');
 
-  if (uParam && USERS.some(u => u.id === uParam)) {
-    state.currentUser = uParam;
-    localStorage.setItem(ACTIVE_USER_KEY, uParam);
+  if (conflictMode === 'conflict' && isValidUrlUser && guard) {
+    const curAcc = getCurrentUserObj();
+    const urlAcc = USERS.find(u => u.id === uParam);
+    const isLocked = !!(lockedUid && lockedUid === curAcc.id);
+    return {
+      openedQuiz: false,
+      handledUserModal: true,
+      deferredGuard: () => {
+        guard.openUrlConflictModal({
+          currentAccount: curAcc,
+          urlAccount: urlAcc,
+          currentTheme: getUserThemeObj(curAcc.id),
+          urlTheme: getUserThemeObj(urlAcc.id),
+          isLocked: isLocked,
+          hasQuizItems: hasQuizItems,
+          onKeepCurrent: () => {
+            guard.markSessionConfirmed(GUARD_PREFIX, curAcc.id, Date.now());
+            window.history.replaceState({}, document.title, window.location.pathname);
+            if (hasQuizItems) loadQuizFromDeepLink(resolved);
+          },
+          onSwitchToUrl: () => {
+            const proceedSwitch = () => {
+              if (hasLockParam && !urlAcc.isTest) {
+                guard.setDeviceLockUid(GUARD_PREFIX, urlAcc.id);
+              } else if (lockedUid && lockedUid !== urlAcc.id) {
+                guard.setDeviceLockUid(GUARD_PREFIX, null);
+              }
+              guard.markSessionConfirmed(GUARD_PREFIX, urlAcc.id, Date.now());
+              window.history.replaceState({}, document.title, window.location.pathname);
+              switchUser(urlAcc.id);
+              if (hasQuizItems) loadQuizFromDeepLink(resolved);
+            };
+            if (urlAcc.isTest) {
+              proceedSwitch();
+            } else {
+              guard.openLetterPadModal({
+                account: urlAcc,
+                theme: getUserThemeObj(urlAcc.id),
+                onSuccess: proceedSwitch,
+                onCancel: () => {
+                  window.history.replaceState({}, document.title, window.location.pathname);
+                  if (hasQuizItems) loadQuizFromDeepLink(resolved);
+                }
+              });
+            }
+          }
+        });
+      }
+    };
+  }
+
+  if (conflictMode === 'first_bind' && isValidUrlUser) {
+    const urlAcc = USERS.find(u => u.id === uParam);
+    if (guard && !urlAcc.isTest) {
+      return {
+        openedQuiz: false,
+        handledUserModal: true,
+        deferredGuard: () => {
+          guard.openLetterPadModal({
+            account: urlAcc,
+            theme: getUserThemeObj(urlAcc.id),
+            title: `${urlAcc.icon} 歡迎！請先拼出 ${urlAcc.name} 確認身分`,
+            subtitle: hasLockParam
+              ? '確認後會幫你記住並鎖定這台裝置喔！'
+              : '確認一次後，這台裝置就會記住你的帳號喔！',
+            onSuccess: () => {
+              state.currentUser = urlAcc.id;
+              localStorage.setItem(ACTIVE_USER_KEY, urlAcc.id);
+              if (hasLockParam) guard.setDeviceLockUid(GUARD_PREFIX, urlAcc.id);
+              guard.markSessionConfirmed(GUARD_PREFIX, urlAcc.id, Date.now());
+              window.history.replaceState({}, document.title, window.location.pathname);
+              updateNavUserUI();
+              updateNavBadge();
+              syncFromCloud(urlAcc.id, false);
+              if (hasQuizItems) loadQuizFromDeepLink(resolved);
+              else renderDashboardView();
+              showToast(hasLockParam ? `🔒 已綁定並鎖定為：${urlAcc.icon} ${urlAcc.name}` : `已切換為：${urlAcc.icon} ${urlAcc.name}`);
+            },
+            onCancel: () => {
+              window.history.replaceState({}, document.title, window.location.pathname);
+              openUserModal({ firstVisit: true });
+            }
+          });
+        }
+      };
+    }
+    state.currentUser = urlAcc.id;
+    localStorage.setItem(ACTIVE_USER_KEY, urlAcc.id);
+    if (guard) guard.markSessionConfirmed(GUARD_PREFIX, urlAcc.id, Date.now());
     updateNavUserUI();
     updateNavBadge();
+  } else if (isValidUrlUser && uParam === state.currentUser) {
+    if (guard && hasLockParam && !getCurrentUserObj().isTest) {
+      guard.setDeviceLockUid(GUARD_PREFIX, uParam);
+    }
+    if (guard) guard.markSessionConfirmed(GUARD_PREFIX, uParam, Date.now());
+    updateNavUserUI();
   }
 
-  if (resolved.items && resolved.items.length > 0) {
-    const matched = expandAndOrderPassageGroups(resolved.items);
-    if (matched.length > 0) {
-      window.history.replaceState({}, document.title, window.location.pathname);
-      const isErrSheet = resolved.modeParam === 'error_book';
-      state.quizTitle = isErrSheet
-        ? `🔥 A4 錯題消滅卷掃碼對答案 (${matched.length}題)`
-        : resolved.schoolParam
-          ? `🏫 ${resolved.schoolParam}・掃碼對答案 (${matched.length}題)`
-          : `🖨️ A4 考卷掃碼對答案 (${matched.length}題)`;
-      state.quizMode = isErrSheet ? 'error_book' : 'qr_sheet';
-      state.currentUnitId = null;
-      state.currentTopicId = null;
-      state.quizQuestions = matched;
-      state.quizIndex = 0;
-      state.answers = {};
-      state.groupRevealed = {};
-      state.optionOrders = {};
-      state.imgModeQuestions = {};
-      state.questionStartTimes = {};
-      matched.forEach(q => {
-        if (q.type === 'mcq' && Array.isArray(q.options)) state.optionOrders[q.id] = [...q.options];
-      });
-      state.view = 'quiz';
-      renderQuizQuestion();
-      showToast(isErrSheet ? '🔥 已載入 A4 錯題消滅卷專屬題目，答對自動消滅錯題！' : '📱 已載入 A4 考卷專屬題目，開始對答案！');
-      return true;
-    }
-  }
-  return false;
+  const openedQuiz = hasQuizItems ? loadQuizFromDeepLink(resolved) : false;
+  return { openedQuiz, handledUserModal: conflictMode === 'first_bind', deferredGuard: null };
 }
 
 window.addEventListener('DOMContentLoaded', () => {
   applyBopomofoState();
-  const openedByDeepLink = checkDeepLinkOnLoad();
-  const needsFirstPick = !openedByDeepLink && !hasSavedUserOnDevice();
+  const deepLinkRes = checkDeepLinkOnLoad();
+  const openedByDeepLink = !!(deepLinkRes && deepLinkRes.openedQuiz);
+  const handledByGuard = !!(deepLinkRes && deepLinkRes.handledUserModal);
+  const needsFirstPick = !openedByDeepLink && !handledByGuard && !hasSavedUserOnDevice();
 
   updateNavUserUI();
   updateNavBadge();
@@ -4535,7 +4754,26 @@ window.addEventListener('DOMContentLoaded', () => {
   const bopoBtn = document.getElementById('nav-bopomofo-toggle');
   if (bopoBtn) bopoBtn.onclick = toggleBopomofoMode;
   document.getElementById('nav-home').onclick = () => renderDashboardView();
-  document.getElementById('nav-user').onclick = () => openUserModal();
+  document.getElementById('nav-user').onclick = () => {
+    const guard = getGuardEngine();
+    const curUser = getCurrentUserObj();
+    const lockedUid = guard ? guard.getDeviceLockUid(GUARD_PREFIX) : '';
+    if (guard && lockedUid && lockedUid === curUser.id && !curUser.isTest) {
+      guard.openLockedNoticeModal({
+        account: curUser,
+        theme: getUserThemeObj(curUser.id),
+        onRemoveLock: () => {
+          guard.setDeviceLockUid(GUARD_PREFIX, null);
+          updateNavUserUI();
+          showToast(`🔓 已解除 ${curUser.name} 的本機裝置鎖定`);
+        },
+        onUnlockAndSwitch: () => openUserModal(),
+        onClose: () => {}
+      });
+      return;
+    }
+    openUserModal();
+  };
   document.getElementById('nav-errors').onclick = () => renderErrorBookView(null, null);
   document.getElementById('nav-print').onclick = () => renderPrintSetupView();
   document.getElementById('nav-export').onclick = () => renderExportView();
@@ -4544,9 +4782,42 @@ window.addEventListener('DOMContentLoaded', () => {
     renderDashboardView();
   }
 
+  if (deepLinkRes && typeof deepLinkRes.deferredGuard === 'function') {
+    syncFromCloud(state.currentUser, false);
+    deepLinkRes.deferredGuard();
+    return;
+  }
+
   if (needsFirstPick) {
     openUserModal({ firstVisit: true });
-  } else {
-    syncFromCloud(state.currentUser, false);
+    return;
+  }
+
+  syncFromCloud(state.currentUser, false);
+
+  const guard = getGuardEngine();
+  const curUser = getCurrentUserObj();
+  if (guard && !curUser.isTest) {
+    const meta = guard.getLastConfirmedMeta(GUARD_PREFIX);
+    const shouldConfirm = guard.shouldPromptIdentityConfirm({
+      uid: curUser.id,
+      isTest: curUser.isTest,
+      lockedUid: guard.getDeviceLockUid(GUARD_PREFIX),
+      sessionConfirmedUid: guard.getSessionConfirmedUid(GUARD_PREFIX),
+      lastConfirmedAt: meta.uid === curUser.id ? meta.confirmedAt : 0,
+      nowMs: Date.now()
+    });
+    if (shouldConfirm) {
+      guard.openIdentityConfirmModal({
+        account: curUser,
+        theme: getUserThemeObj(curUser.id),
+        onConfirm: () => {
+          guard.markSessionConfirmed(GUARD_PREFIX, curUser.id, Date.now());
+        },
+        onSwitch: () => {
+          openUserModal();
+        }
+      });
+    }
   }
 });
