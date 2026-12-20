@@ -1015,6 +1015,19 @@ html[data-is-test-user="1"] .topbar { border-top-style: dashed; }
   font-size: 14px; font-weight: 700; transition: all .15s ease; flex-shrink: 0;
 }
 .btn-close-drawer:hover { background: #e2e8f0; }
+.bsc-sort-bar {
+  --bsc-accent: var(--primary);
+  --bsc-accent-soft: var(--primary-soft);
+  --bsc-border: var(--line);
+  --bsc-ink: var(--ink);
+  margin: 0 0 10px;
+  padding: 2px 0 8px;
+  border-bottom: 1px dashed var(--line);
+}
+.bsc-sort-btn ruby.zy-ruby { line-height: 1.25; }
+.bsc-sort-btn ruby.zy-ruby > .zy-base { font-weight: inherit; }
+.bsc-sort-btn.active ruby.zy-ruby > rt,
+.bsc-sort-btn.active .zy-rt { color: rgba(255, 255, 255, 0.94); }
 .drawer-q-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));

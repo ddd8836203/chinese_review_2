@@ -8,6 +8,7 @@
 const STORAGE_PREFIX = 'g2_chinese_';
 const ACTIVE_USER_KEY = 'g2_chinese_active_user';
 const BOPOMOFO_KEY = 'g2_chinese_bopomofo_enabled';
+const BOARD_SORT_KEY = 'g2_chinese_board_sort';
 const CLOUD_SYNC_URL_KEY = 'g2_chinese_firebase_db_url';
 const DEFAULT_FIREBASE_DB_URL = 'https://math-review-6-default-rtdb.asia-southeast1.firebasedatabase.app';
 
@@ -206,6 +207,8 @@ function getInitialBopomofoEnabled() {
 const state = {
   currentUser: getInitialUserId(),
   bopomofoEnabled: getInitialBopomofoEnabled(),
+  boardSortMode: (window.BoardSortCore ? BoardSortCore.loadMode(BOARD_SORT_KEY, 'id') : 'id'),
+  drawerOpen: false,
   view: 'dashboard', // 'dashboard' | 'quiz' | 'result' | 'error_book' | 'print' | 'export'
   selectedBatches: [...ALL_BATCH_TYPES],
   examSchools: { EXAM_FINAL: 'ALL' },
@@ -1757,6 +1760,28 @@ function expandAndOrderPassageGroups(pool) {
   return result;
 }
 
+function getBoardSortOpts() {
+  const ccMap = getCorrectCounts();
+  const ecMap = getErrorCounts();
+  const slowSet = new Set(getSlowIds());
+  return {
+    getStats: (q) => ({
+      ok: ccMap[q.id] || 0,
+      err: ecMap[q.id] || 0,
+      slow: slowSet.has(q.id) ? 1 : 0
+    }),
+    getId: (q) => q.id,
+    getGroupKey: (q) => (q && q.passageId) ? q.passageId : null
+  };
+}
+
+function prepareQuizQuestions(pool) {
+  const list = Array.isArray(pool) ? pool : [];
+  if (!window.BoardSortCore) return list;
+  const withOrig = BoardSortCore.attachOrigNo(list, { force: true });
+  return BoardSortCore.sortItems(withOrig, state.boardSortMode, getBoardSortOpts());
+}
+
 function getActivePassageGroup(questions, idx) {
   const q = questions[idx];
   if (!q) return { startIdx: idx, endIdx: idx, items: [], isGroup: false };
@@ -1843,13 +1868,14 @@ function startQuiz(mode, unitId = null, schoolFilter = null) {
     return;
   }
 
-  pool = expandAndOrderPassageGroups(pool);
+  pool = prepareQuizQuestions(expandAndOrderPassageGroups(pool));
 
   state.quizMode = mode;
   state.currentUnitId = nextUnitId;
   state.currentTopicId = nextTopicId;
   state.quizQuestions = pool;
   state.quizIndex = 0;
+  state.drawerOpen = false;
   state.answers = {};
   state.groupRevealed = {};
   state.optionOrders = {};
@@ -1865,7 +1891,7 @@ function startQuiz(mode, unitId = null, schoolFilter = null) {
       ? `TOPIC_${unitId}`
       : null;
   const saved = progKey ? progMap[progKey] : null;
-  state.resumeTargetIdx = (saved && saved.index > 0 && saved.index < pool.length) ? saved.index : null;
+  state.resumeTargetIdx = (state.boardSortMode === 'id' && saved && saved.index > 0 && saved.index < pool.length) ? saved.index : null;
 
   pool.forEach(q => {
     if (q.type === 'mcq' && Array.isArray(q.options)) {
@@ -2513,9 +2539,9 @@ function renderQuizQuestion() {
   if (state.quizMode === 'unit' && state.currentUnitId) {
     const curSch = isExamUnitId(state.currentUnitId) ? getSelectedSchool(state.currentUnitId) : 'ALL';
     const saveKey = curSch !== 'ALL' ? `${state.currentUnitId}_${curSch}` : state.currentUnitId;
-    saveUnitProgress(saveKey, activeIdx);
+    if (state.boardSortMode === 'id') saveUnitProgress(saveKey, activeIdx);
   } else if (state.quizMode === 'topic' && state.currentTopicId) {
-    saveUnitProgress(`TOPIC_${state.currentTopicId}`, activeIdx);
+    if (state.boardSortMode === 'id') saveUnitProgress(`TOPIC_${state.currentTopicId}`, activeIdx);
   }
 
   group.items.forEach(it => {
@@ -2557,7 +2583,7 @@ function renderQuizQuestion() {
     `;
   }
 
-  const resumeBarHtml = (state.resumeTargetIdx && activeIdx === 0) ? `
+  const resumeBarHtml = (state.resumeTargetIdx && state.boardSortMode === 'id' && activeIdx === 0) ? `
     <div class="resume-hint-bar">
       <span>📌 上次練習記錄進行到 <b>第 ${state.resumeTargetIdx + 1} 題</b></span>
       <button type="button" class="btn-jump-resume" id="btn-resume-jump" data-resume-idx="${state.resumeTargetIdx}">
@@ -2575,6 +2601,7 @@ function renderQuizQuestion() {
     const errCnt = ecMap[item.id] || 0;
     const okCnt = ccMap[item.id] || 0;
     const netErr = errCnt - okCnt;
+    const origNo = item._origNo || (i + 1);
 
     let heatCls = 'heat-none';
     if (errCnt > 0 || okCnt > 0) {
@@ -2587,10 +2614,10 @@ function renderQuizQuestion() {
     }
 
     return `
-      <button type="button" class="drawer-q-btn ${heatCls} ${grpCls} ${curCls}" data-jump-idx="${i}" title="第 ${i + 1} 題：答對 ${okCnt} 次 · 答錯 ${errCnt} 次 (淨錯 ${netErr})">
+      <button type="button" class="drawer-q-btn ${heatCls} ${grpCls} ${curCls}" data-jump-idx="${i}" title="原第 ${origNo} 題（目前第 ${i + 1} 順位）：答對 ${okCnt} 次 · 答錯 ${errCnt} 次 (淨錯 ${netErr})">
         ${okCnt > 0 ? `<span class="q-badge-ok">${okCnt}</span>` : ''}
         ${errCnt > 0 ? `<span class="q-badge-bad">${errCnt}</span>` : ''}
-        <span class="q-num-center">${i + 1}</span>
+        <span class="q-num-center">${origNo}</span>
       </button>
     `;
   }).join('');
@@ -2832,7 +2859,7 @@ function renderQuizQuestion() {
         </div>
       </div>
 
-      <div id="quiz-grid-drawer" class="quiz-grid-drawer" style="display: none;">
+      <div id="quiz-grid-drawer" class="quiz-grid-drawer" style="display: ${state.drawerOpen ? 'block' : 'none'};">
         <div class="grid-drawer-head">
           <div class="drawer-legend-bar">
             <span class="leg-item"><b class="leg-dot ok"></b> 綠小字=答對次數</span>
@@ -2841,6 +2868,7 @@ function renderQuizQuestion() {
           </div>
           <button type="button" class="btn-close-drawer" id="btn-close-drawer">✕</button>
         </div>
+        ${window.BoardSortCore ? BoardSortCore.renderToolbarHtml(state.boardSortMode, { variant: 'kids', annotate: (t) => annotateRuby(t) }) : ''}
         <div class="drawer-q-grid">${drawerBtnsHtml}</div>
       </div>
 
@@ -2912,16 +2940,39 @@ function renderQuizQuestion() {
   document.getElementById('btn-next-q').onclick = handleNext;
 
   const toggleDrawer = () => {
+    state.drawerOpen = !state.drawerOpen;
     const d = document.getElementById('quiz-grid-drawer');
-    if (d) d.style.display = d.style.display === 'none' ? 'block' : 'none';
+    if (d) d.style.display = state.drawerOpen ? 'block' : 'none';
   };
   document.getElementById('btn-toggle-drawer').onclick = toggleDrawer;
   document.getElementById('btn-bottom-drawer').onclick = toggleDrawer;
   document.getElementById('btn-close-drawer').onclick = toggleDrawer;
 
+  const drawerEl = document.getElementById('quiz-grid-drawer');
+  if (drawerEl && window.BoardSortCore) {
+    BoardSortCore.bindToolbar(drawerEl, (mode) => {
+      const curQ = state.quizQuestions[state.quizIndex];
+      const curId = curQ ? curQ.id : null;
+      state.boardSortMode = mode;
+      BoardSortCore.saveMode(BOARD_SORT_KEY, mode);
+      const res = BoardSortCore.reorderAndTrack(
+        state.quizQuestions,
+        mode,
+        curId,
+        getBoardSortOpts()
+      );
+      state.quizQuestions = res.list;
+      state.quizIndex = res.newIndex;
+      state.drawerOpen = true;
+      renderQuizQuestion();
+      showToast(BoardSortCore.getModeToast(mode, { variant: 'kids' }));
+    });
+  }
+
   app.querySelectorAll('[data-jump-idx]').forEach(btn => {
     btn.onclick = () => {
       state.quizIndex = parseInt(btn.getAttribute('data-jump-idx'), 10);
+      state.drawerOpen = false;
       renderQuizQuestion();
     };
   });
@@ -3429,8 +3480,9 @@ function renderErrorBookView(filterUnit = null, filterTopic = null) {
       const qId = btn.getAttribute('data-retry-q');
       const q = bank.find(x => x.id === qId);
       if (q) {
-        state.quizQuestions = [q];
+        state.quizQuestions = prepareQuizQuestions([q]);
         state.quizIndex = 0;
+        state.drawerOpen = false;
         state.quizMode = 'error_book';
         state.currentUnitId = q.lessonId;
         state.currentTopicId = null;
@@ -4546,7 +4598,7 @@ function renderExportView() {
 // ============================================================================
 function loadQuizFromDeepLink(resolved) {
   if (!resolved || !resolved.items || resolved.items.length === 0) return false;
-  const matched = expandAndOrderPassageGroups(resolved.items);
+  const matched = prepareQuizQuestions(expandAndOrderPassageGroups(resolved.items));
   if (matched.length === 0) return false;
   window.history.replaceState({}, document.title, window.location.pathname);
   const isErrSheet = resolved.modeParam === 'error_book';
@@ -4560,6 +4612,7 @@ function loadQuizFromDeepLink(resolved) {
   state.currentTopicId = null;
   state.quizQuestions = matched;
   state.quizIndex = 0;
+  state.drawerOpen = false;
   state.answers = {};
   state.groupRevealed = {};
   state.optionOrders = {};
