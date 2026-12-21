@@ -820,7 +820,7 @@ html[data-is-test-user="1"] .topbar { border-top-style: dashed; }
     --theme-border: #cbd5e1 !important;
     background: #ffffff !important;
   }
-  .no-print, .bg-blobs, .topbar, .toast, .setup-panel, .section-title { display: none !important; }
+  .no-print, .bg-blobs, .topbar, .toast, .setup-panel, .section-title, .bsc-locked-note { display: none !important; }
   .app { max-width: none; padding: 0; margin: 0; }
   .print-setup { display: block; }
   .preview-wrap { padding: 0; background: none; overflow: visible; border-radius: 0; }
@@ -1028,6 +1028,16 @@ html[data-is-test-user="1"] .topbar { border-top-style: dashed; }
 .bsc-sort-btn ruby.zy-ruby > .zy-base { font-weight: inherit; }
 .bsc-sort-btn.active ruby.zy-ruby > rt,
 .bsc-sort-btn.active .zy-rt { color: rgba(255, 255, 255, 0.94); }
+.bsc-locked-note {
+  margin: 0 0 10px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  font-size: 13px;
+  font-weight: 800;
+}
 .drawer-q-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
@@ -1350,6 +1360,12 @@ html[data-is-test-user="1"] .topbar { border-top-style: dashed; }
   display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px 14px;
   margin-top: 6px; font-size: 12.5pt; line-height: 1.9; color: #1e293b;
 }
+.print-mcq-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.print-mcq-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.print-mcq-grid.cols-1 { grid-template-columns: 1fr; }
+@media screen and (max-width: 640px) {
+  .print-mcq-grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 /* 4D+ 詳解、視覺積木與家長陪讀小抄 (.parent-crib-sheet) */
 .level-badge { font-weight: 800; font-size: 12px; }
@@ -1594,7 +1610,26 @@ html[data-is-test-user="1"] .topbar { border-top-style: dashed; }
   color: #065f46;
 }
 
-/* 列印題組共文與原始學校考卷頁面樣式 */
+/* 列印大題分區、題組共文與原始學校考卷頁面樣式 */
+.print-section {
+  margin-bottom: 4mm;
+}
+.print-section-head {
+  font-size: 13pt;
+  font-weight: 900;
+  color: #0f172a;
+  margin: 4mm 0 2mm;
+  padding-bottom: 1.5mm;
+  border-bottom: 1.5pt solid #334155;
+  break-after: avoid;
+  page-break-after: avoid;
+}
+.print-section-head small {
+  font-size: 9.5pt;
+  font-weight: 700;
+  color: #475569;
+  margin-left: 4px;
+}
 .print-passage-group {
   break-inside: auto;
   padding: 3mm 0 4mm;

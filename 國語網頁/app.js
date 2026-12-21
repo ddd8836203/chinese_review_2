@@ -126,6 +126,13 @@ const PRINT_BAND_DEFS = [
   { id: 'hard', label: '🔴 進階 ★4-5', match: q => (q.difficulty || 2) >= 4 }
 ];
 
+const PRINT_SECTION_DEFS = [
+  { id: 'handwriting', title: '國字與注音', match: q => !q.passageId && q.type === 'handwriting' },
+  { id: 'mcq',         title: '綜合選擇題', match: q => !q.passageId && (!q.type || q.type === 'mcq') },
+  { id: 'sentence',    title: '造句與短語', match: q => !q.passageId && q.type === 'sentence' },
+  { id: 'passage',     title: '閱讀測驗與題組', match: q => !!q.passageId }
+];
+
 const UNKNOWN_DEVICE_DEFAULT_USER_ID = 'test1';
 
 function hasExistingLegacyLanData() {
@@ -220,6 +227,7 @@ const state = {
   currentTopicId: null,
   quizQuestions: [],
   quizIndex: 0,
+  quizPreserveOrder: false,
   resumeTargetIdx: null,
   answers: {},          // qId -> { result, selectedOptionText, chosenOpt, revealed, wrongBlanks, checkedSteps, pendingOptIdx }
   groupRevealed: {},    // passageId -> boolean
@@ -1775,10 +1783,11 @@ function getBoardSortOpts() {
   };
 }
 
-function prepareQuizQuestions(pool) {
+function prepareQuizQuestions(pool, opts = {}) {
   const list = Array.isArray(pool) ? pool : [];
   if (!window.BoardSortCore) return list;
   const withOrig = BoardSortCore.attachOrigNo(list, { force: true });
+  if (opts.preserveOrder) return withOrig;
   return BoardSortCore.sortItems(withOrig, state.boardSortMode, getBoardSortOpts());
 }
 
@@ -1868,6 +1877,7 @@ function startQuiz(mode, unitId = null, schoolFilter = null) {
     return;
   }
 
+  state.quizPreserveOrder = false;
   pool = prepareQuizQuestions(expandAndOrderPassageGroups(pool));
 
   state.quizMode = mode;
@@ -2868,7 +2878,9 @@ function renderQuizQuestion() {
           </div>
           <button type="button" class="btn-close-drawer" id="btn-close-drawer">✕</button>
         </div>
-        ${window.BoardSortCore ? BoardSortCore.renderToolbarHtml(state.boardSortMode, { variant: 'kids', annotate: (t) => annotateRuby(t) }) : ''}
+        ${state.quizPreserveOrder
+          ? '<div class="bsc-locked-note">📌 掃碼對答案模式：已鎖定紙本原題號順序</div>'
+          : (window.BoardSortCore ? BoardSortCore.renderToolbarHtml(state.boardSortMode, { variant: 'kids', annotate: (t) => annotateRuby(t) }) : '')}
         <div class="drawer-q-grid">${drawerBtnsHtml}</div>
       </div>
 
@@ -2949,7 +2961,7 @@ function renderQuizQuestion() {
   document.getElementById('btn-close-drawer').onclick = toggleDrawer;
 
   const drawerEl = document.getElementById('quiz-grid-drawer');
-  if (drawerEl && window.BoardSortCore) {
+  if (drawerEl && window.BoardSortCore && !state.quizPreserveOrder) {
     BoardSortCore.bindToolbar(drawerEl, (mode) => {
       const curQ = state.quizQuestions[state.quizIndex];
       const curId = curQ ? curQ.id : null;
@@ -3480,6 +3492,7 @@ function renderErrorBookView(filterUnit = null, filterTopic = null) {
       const qId = btn.getAttribute('data-retry-q');
       const q = bank.find(x => x.id === qId);
       if (q) {
+        state.quizPreserveOrder = false;
         state.quizQuestions = prepareQuizQuestions([q]);
         state.quizIndex = 0;
         state.drawerOpen = false;
@@ -4266,17 +4279,35 @@ function renderPaperSheet() {
   }
 
   let selected = [];
+  let sections = null;
   if (rawSchool) {
     // 選定特定學校切換至「家長詳解」或「網頁空白卷」時，依原卷第 1 題至最後 1 題完整呈現
     selected = [...pool];
   } else {
+    let rawSelected = [];
     if (Array.isArray(state.printSelectionIds) && state.printSelectionIds.length > 0) {
-      selected = state.printSelectionIds.map(id => pool.find(q => q.id === id)).filter(Boolean);
+      rawSelected = state.printSelectionIds.map(id => pool.find(q => q.id === id)).filter(Boolean);
     }
-    if (selected.length === 0) {
-      selected = selectQuestionsForPrint(pool, state.printConfig.count);
-      state.printSelectionIds = selected.map(q => q.id);
+    if (rawSelected.length === 0) {
+      rawSelected = selectQuestionsForPrint(pool, state.printConfig.count);
     }
+    const grouped = (typeof window !== 'undefined' && window.PrintQRCore && typeof window.PrintQRCore.groupAndOrderForPrint === 'function')
+      ? window.PrintQRCore.groupAndOrderForPrint(rawSelected, PRINT_SECTION_DEFS)
+      : {
+          ordered: rawSelected,
+          sections: [{
+            id: 'all',
+            title: '測驗題目',
+            chineseNo: '一',
+            items: rawSelected.map((item, idx) => ({ item, qNo: idx + 1 })),
+            startNo: 1,
+            endNo: rawSelected.length,
+            count: rawSelected.length
+          }]
+        };
+    selected = grouped.ordered;
+    sections = grouped.sections;
+    state.printSelectionIds = selected.map(q => q.id);
   }
 
   const isParentMode = curMode === 'parent';
@@ -4337,7 +4368,7 @@ function renderPaperSheet() {
     const wrapCls = inGroup ? 'print-passage-sub' : 'pq';
     if (q.type === 'handwriting') {
       return `
-        <div class="${inGroup ? 'print-hw-seg' : 'pq'}">
+        <div class="${inGroup ? 'print-hw-seg' : 'pq'}" data-print-qno="${qNo}">
           <div class="pq-title">
             <span class="pq-no">${qNo}.</span>
             <div class="font-kai" style="flex:1;font-size:15pt;line-height:2.2;">
@@ -4353,7 +4384,7 @@ function renderPaperSheet() {
     if (q.type === 'sentence') {
       const sc = q.sentenceCoach || {};
       return `
-        <div class="${wrapCls}">
+        <div class="${wrapCls}" data-print-qno="${qNo}">
           <div class="pq-title">
             <span class="pq-no">${qNo}.</span>
             <div style="flex:1;">
@@ -4378,14 +4409,17 @@ function renderPaperSheet() {
       const oHtml = suppressOpt ? escapeHtml(o.text) : annotateRuby(o.text, { maskTargets: isParentMode ? [] : maskTargets });
       return `<div>(${escapeHtml(badge)}) ${oHtml}</div>`;
     }).join('');
+    const optCols = (typeof window !== 'undefined' && window.PrintQRCore && typeof window.PrintQRCore.computeOptionColumns === 'function')
+      ? window.PrintQRCore.computeOptionColumns(q.options, { compact: false, maxLenFor4: 5, maxLenFor2: 12 })
+      : 2;
     return `
-      <div class="${wrapCls}">
+      <div class="${wrapCls}" data-print-qno="${qNo}">
         <div class="pq-title">
           <span class="pq-no">${qNo}.</span>
           <div style="flex:1;">
             <div><b>(　　)</b> <small style="font-size:9.5pt;color:#555;">[${escapeHtml(q.code || q.category || '')}]</small> ${annotateRuby(stripStemNumber(q.question), { suppressBrackets: true, maskTargets })}</div>
             ${q.questionImage ? `<div><img src="${escapeHtml(q.questionImage)}" alt="附圖" class="print-q-img"></div>` : ''}
-            <div class="print-mcq-grid">${optsHtml}</div>
+            <div class="print-mcq-grid cols-${optCols}">${optsHtml}</div>
             ${renderParentNote(q)}
           </div>
         </div>
@@ -4394,42 +4428,56 @@ function renderPaperSheet() {
   };
 
   // 將相鄰同 passageId 的題目聚合成題組，共文文章只印一次
-  const renderChunks = [];
-  let i = 0;
-  while (i < selected.length) {
-    const q = selected[i];
-    if (q.passageId) {
-      let end = i;
-      while (end + 1 < selected.length && selected[end + 1].passageId === q.passageId) {
-        end++;
-      }
-      const chunkItems = selected.slice(i, end + 1);
-      if (q.passageKind === 'handwriting_story') {
-        renderChunks.push(`
-          <div class="print-hw-story-group">
-            ${q.passageTitle ? `<div class="print-passage-title">${escapeHtml(q.passageTitle)}（共 ${chunkItems.length} 段）</div>` : ''}
-            ${chunkItems.map((item, offset) => renderSinglePrintItem(item, i + offset + 1, true)).join('')}
-          </div>
-        `);
+  const renderWrappedChunks = (wrappedList) => {
+    const chunks = [];
+    let i = 0;
+    while (i < wrappedList.length) {
+      const { item: q, qNo } = wrappedList[i];
+      if (q.passageId) {
+        let end = i;
+        while (end + 1 < wrappedList.length && wrappedList[end + 1].item.passageId === q.passageId) {
+          end++;
+        }
+        const chunkWrapped = wrappedList.slice(i, end + 1);
+        const startNo = chunkWrapped[0].qNo;
+        const endNo = chunkWrapped[chunkWrapped.length - 1].qNo;
+        if (q.passageKind === 'handwriting_story') {
+          chunks.push(`
+            <div class="print-hw-story-group">
+              ${q.passageTitle ? `<div class="print-passage-title">${escapeHtml(q.passageTitle)}（共 ${chunkWrapped.length} 段）</div>` : ''}
+              ${chunkWrapped.map(w => renderSinglePrintItem(w.item, w.qNo, true)).join('')}
+            </div>
+          `);
+        } else {
+          chunks.push(`
+            <div class="print-passage-group">
+              ${q.passageText ? `
+                <div class="print-passage-box">
+                  <div class="print-passage-title">📖 ${escapeHtml(q.passageTitle || '閱讀短文')}（以下第 ${startNo}${endNo > startNo ? `～${endNo}` : ''} 題請依據本文作答）</div>
+                  <div>${annotateRuby(q.passageText)}</div>
+                </div>
+              ` : ''}
+              ${chunkWrapped.map(w => renderSinglePrintItem(w.item, w.qNo, true)).join('')}
+            </div>
+          `);
+        }
+        i = end + 1;
       } else {
-        renderChunks.push(`
-          <div class="print-passage-group">
-            ${q.passageText ? `
-              <div class="print-passage-box">
-                <div class="print-passage-title">📖 ${escapeHtml(q.passageTitle || '閱讀短文')}（以下第 ${i + 1}～${end + 1} 題請依據本文作答）</div>
-                <div>${annotateRuby(q.passageText)}</div>
-              </div>
-            ` : ''}
-            ${chunkItems.map((item, offset) => renderSinglePrintItem(item, i + offset + 1, true)).join('')}
-          </div>
-        `);
+        chunks.push(renderSinglePrintItem(q, qNo, false));
+        i++;
       }
-      i = end + 1;
-    } else {
-      renderChunks.push(renderSinglePrintItem(q, i + 1, false));
-      i++;
     }
-  }
+    return chunks.join('');
+  };
+
+  const paperBodyHtml = rawSchool
+    ? renderWrappedChunks(selected.map((item, idx) => ({ item, qNo: idx + 1 })))
+    : (sections || []).map(sec => `
+        <section class="print-section print-section-${escapeHtml(sec.id)}">
+          <h3 class="print-section-head">${escapeHtml(sec.chineseNo)}、${escapeHtml(sec.title)} <small>（第 ${sec.startNo}${sec.endNo > sec.startNo ? `～${sec.endNo}` : ''} 題，共 ${sec.count} 題）</small></h3>
+          <div class="print-section-body">${renderWrappedChunks(sec.items)}</div>
+        </section>
+      `).join('');
 
   const batchLabel = (!rawSchool && cascade && Array.isArray(cascade.activeBatches) && !cascade.activeBatches.includes('ALL'))
     ? PRINT_BATCH_DEFS.filter(b => b.id !== 'ALL' && cascade.activeBatches.includes(b.id)).map(b => b.label).join('＋')
@@ -4457,7 +4505,7 @@ function renderPaperSheet() {
       </div>
 
       <div class="paper-body">
-        ${renderChunks.join('')}
+        ${paperBodyHtml}
       </div>
 
       <div class="paper-foot">
@@ -4598,8 +4646,9 @@ function renderExportView() {
 // ============================================================================
 function loadQuizFromDeepLink(resolved) {
   if (!resolved || !resolved.items || resolved.items.length === 0) return false;
-  const matched = prepareQuizQuestions(expandAndOrderPassageGroups(resolved.items));
+  const matched = prepareQuizQuestions(expandAndOrderPassageGroups(resolved.items), { preserveOrder: true });
   if (matched.length === 0) return false;
+  state.quizPreserveOrder = true;
   window.history.replaceState({}, document.title, window.location.pathname);
   const isErrSheet = resolved.modeParam === 'error_book';
   state.quizTitle = isErrSheet
