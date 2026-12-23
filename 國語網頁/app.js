@@ -78,7 +78,7 @@ migrateLegacyAccountStorage();
 const USERS = (() => {
   const sync = getSyncEngine();
   const base = (sync && Array.isArray(sync.ACCOUNTS)) ? sync.ACCOUNTS : [
-    { id: 'Lan',      name: 'Lan',      icon: '🦁', isTest: false, protected: true },
+    { id: 'Lan',      name: 'Ian',      icon: '🦁', isTest: false, protected: true },
     { id: 'Ben',      name: 'Ben',      icon: '🐯', isTest: false, protected: true },
     { id: 'Henry',    name: 'Henry',    icon: '🦖', isTest: false, protected: true },
     { id: 'Enoch',    name: 'Enoch',    icon: '🚀', isTest: false, protected: true },
@@ -574,7 +574,7 @@ function resetTestUser(uid) {
   const sync = getSyncEngine();
   const uObj = USERS.find(x => x.id === uid);
   if (!uObj || (sync ? !sync.canResetUser(uid) : !uObj.isTest)) {
-    showToast(`🔒 正式學員 ${uObj ? uObj.name : 'Lan'} 資料受保護，禁止清空！`);
+    showToast(`🔒 正式學員 ${uObj ? uObj.name : 'Ian'} 資料受保護，禁止清空！`);
     return;
   }
 
